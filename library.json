@@ -1,5 +1,5 @@
 {
-  "name": "ESP32_MySQL",
+  "name": "ESP32_MySQL_Eres",
   "version": "1.0.0",
   "keywords": "Communication, Database, Storage, MySQL, wifi",
   "description": "Connects to MySQL using ESP32",
