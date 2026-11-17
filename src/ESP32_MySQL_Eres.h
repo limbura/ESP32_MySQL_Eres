@@ -19,8 +19,8 @@
 
 #pragma once
 
-#ifndef ESP32_MYSQL_H
-#define ESP32_MYSQL_H
+#ifndef ESP32_MYSQL_ERES_H
+#define ESP32_MYSQL_ERES_H
 
 //   #warning Using ESP32 built-in WiFi
 //   #include <WiFi.h>
@@ -37,4 +37,4 @@
 #include "ESP32_MySQL_Sha256.h"
 #include "ESP32_MySQL_Aes256_Impl.h"
  
-#endif    //ESP32_MYSQL_H
+#endif    //ESP32_MYSQL_ERES_H
