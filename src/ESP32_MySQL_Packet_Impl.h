@@ -107,7 +107,11 @@ bool MySQL_Packet::read_packet()
   const uint32_t start = millis();
   if (!read_exact(header, 4, start)) return false;
   const uint32_t length = uint32_t(header[0]) | (uint32_t(header[1]) << 8) | (uint32_t(header[2]) << 16);
-  if (header[3] != sequence) return fail(MySQL_Error::SEQUENCE);
+  ESP32_MYSQL_LOGDEBUG3("RX sequence", unsigned(header[3]), "payload bytes", length);
+  if (header[3] != sequence) {
+    ESP32_MYSQL_LOGERROR3("RX expected sequence", unsigned(sequence), "received", unsigned(header[3]));
+    return fail(MySQL_Error::SEQUENCE);
+  }
   if (!length) return fail(MySQL_Error::MALFORMED_PACKET);
   if (length > MAX_TRANSMISSION_UNIT) return fail(MySQL_Error::PACKET_TOO_LARGE);
   if (!reserve(length + 5)) return false;
@@ -221,6 +225,26 @@ void MySQL_Packet::print_packet()
 
 bool MySQL_Packet::fail(MySQL_Error reason)
 {
+#if _ESP32_MYSQL_LOGLEVEL_ > 0
+  const char *name = "UNKNOWN";
+  switch (reason) {
+    case MySQL_Error::NONE: name = "NONE"; break;
+    case MySQL_Error::NOT_CONNECTED: name = "NOT_CONNECTED"; break;
+    case MySQL_Error::TIMEOUT: name = "TIMEOUT"; break;
+    case MySQL_Error::DISCONNECTED: name = "DISCONNECTED"; break;
+    case MySQL_Error::SEQUENCE: name = "SEQUENCE"; break;
+    case MySQL_Error::PACKET_TOO_LARGE: name = "PACKET_TOO_LARGE"; break;
+    case MySQL_Error::MALFORMED_PACKET: name = "MALFORMED_PACKET"; break;
+    case MySQL_Error::OUT_OF_MEMORY: name = "OUT_OF_MEMORY"; break;
+    case MySQL_Error::WRITE_FAILED: name = "WRITE_FAILED"; break;
+    case MySQL_Error::SERVER_ERROR: name = "SERVER_ERROR"; break;
+    case MySQL_Error::UNSUPPORTED: name = "UNSUPPORTED"; break;
+    case MySQL_Error::BUSY: name = "BUSY"; break;
+    case MySQL_Error::INVALID_ARGUMENT: name = "INVALID_ARGUMENT"; break;
+    case MySQL_Error::STALE_QUERY: name = "STALE_QUERY"; break;
+  }
+  ESP32_MYSQL_LOGERROR1("Closing MySQL session:", name);
+#endif
   error = reason;
   authenticated = false;
   response_owner = NULL;
@@ -259,8 +283,10 @@ bool MySQL_Packet::read_exact(byte *out, size_t size, uint32_t start)
   while (pos < size) {
     const uint32_t now = millis();
     if (response_owner ? uint32_t(now - query_started) >= query_timeout
-                       : uint32_t(now - start) >= ESP32_MYSQL_DATA_TIMEOUT)
+                       : uint32_t(now - start) >= ESP32_MYSQL_DATA_TIMEOUT) {
+      ESP32_MYSQL_LOGERROR3("Read timeout; received", pos, "of requested bytes", size);
       return fail(MySQL_Error::TIMEOUT);
+    }
     if (!client) return fail(MySQL_Error::NOT_CONNECTED);
     const int value = client->available() > 0 ? client->read() : -1;
     if (value >= 0) out[pos++] = byte(value);
@@ -277,6 +303,7 @@ bool MySQL_Packet::write_packet(const byte *data, size_t size)
   if (!client || !client->connected()) return fail(MySQL_Error::NOT_CONNECTED);
   // Partial writes make execution outcome uncertain; never replay the command.
   if (client->write(data, size) != size) return fail(MySQL_Error::WRITE_FAILED);
+  ESP32_MYSQL_LOGDEBUG3("TX sequence", unsigned(sequence), "total bytes", size);
   ++sequence;
   return true;
 }

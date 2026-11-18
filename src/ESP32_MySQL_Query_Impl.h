@@ -39,6 +39,7 @@ bool ESP32_MySQL_Query::capture_error()
 bool ESP32_MySQL_Query::active()
 {
   if (session != conn->generation || conn->response_owner != this) {
+    ESP32_MYSQL_LOGERROR("Query belongs to an inactive response or an old session");
     error = MySQL_Error::STALE_QUERY; state = State::FAILED; return false;
   }
   if (!conn->connected()) {
@@ -52,7 +53,10 @@ bool ESP32_MySQL_Query::execute(const char *query, uint32_t timeoutMs, bool prog
 {
   if (!conn) { error = MySQL_Error::INVALID_ARGUMENT; return false; }
   if (conn->response_owner == this && !finish()) return false;
-  if (conn->response_owner) { error = MySQL_Error::BUSY; return false; }
+  if (conn->response_owner) {
+    ESP32_MYSQL_LOGERROR("Query refused: another query owns the response");
+    error = MySQL_Error::BUSY; return false;
+  }
   free_columns_buffer(); free_row_buffer();
   state = State::IDLE; error = MySQL_Error::NONE; sql_error = 0;
   rows_affected = last_insert_id = -1;
@@ -61,7 +65,10 @@ bool ESP32_MySQL_Query::execute(const char *query, uint32_t timeoutMs, bool prog
   const size_t length = progmem ? strlen_P(query) : strlen(query);
   if (!length || length >= MAX_TRANSMISSION_UNIT) { error = MySQL_Error::INVALID_ARGUMENT; return false; }
   // Unsolicited bytes while idle are never used as the new command's response.
-  if (conn->client->available() > 0) return failed(MySQL_Error::SEQUENCE);
+  if (conn->client->available() > 0) {
+    ESP32_MYSQL_LOGERROR("Unread bytes on idle connection; new query was not sent");
+    return failed(MySQL_Error::SEQUENCE);
+  }
   conn->clear_error();
   if (!conn->reserve(length + 6)) return capture_error();
   for (size_t i = 0; i < length; ++i)
@@ -69,6 +76,7 @@ bool ESP32_MySQL_Query::execute(const char *query, uint32_t timeoutMs, bool prog
   conn->buffer[length + 5] = 0;
   session = conn->generation;
   conn->response_owner = this;
+  ESP32_MYSQL_LOGINFO3("COM_QUERY bytes", length, "deadline ms", timeoutMs);
   conn->query_started = millis();
   conn->query_timeout = timeoutMs;
   return execute_query(int(length));
@@ -92,6 +100,7 @@ void ESP32_MySQL_Query::complete(uint16_t status)
     failed(MySQL_Error::TIMEOUT);
     return;
   }
+  ESP32_MYSQL_LOGINFO((status & 8U) ? "Result complete; more results follow" : "Query response complete");
   state = (status & 8U) ? State::MORE : State::DONE;
   if (state == State::DONE && conn->response_owner == this) conn->response_owner = NULL;
 }
@@ -115,6 +124,7 @@ bool ESP32_MySQL_Query::read_response()
   if (!conn->read_lenenc(offset, count, is_null)) return capture_error();
   if (is_null || !count || count > MAX_FIELDS || offset != conn->packet_len + 4)
     return failed(MySQL_Error::MALFORMED_PACKET);
+  ESP32_MYSQL_LOGDEBUG1("Result set columns:", unsigned(count));
   num_cols = int(count);
   state = State::HEADER;
   return true;
@@ -211,6 +221,7 @@ bool ESP32_MySQL_Query::finish()
   if (has_error()) return false;
   if (state == State::IDLE || state == State::DONE) return true;
   if (!active()) return false;
+  ESP32_MYSQL_LOGDEBUG("Finishing unread query response");
   while (!has_error() && state != State::DONE) {
     if (uint32_t(millis() - conn->query_started) >= conn->query_timeout) {
       failed(MySQL_Error::TIMEOUT); break;
