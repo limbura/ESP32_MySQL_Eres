@@ -81,7 +81,7 @@ void ESP32_MySQL_Connection::close()
 {
   // stop() is required even if connected() is already false; flush() is not an RX drain.
   if (client) client->stop();
-  authenticated = false; response_owner = NULL; draining = false; packet_len = 0;
+  authenticated = false; response_owner = NULL; query_timeout = 0; packet_len = 0;
   ++generation;
 }
 #endif

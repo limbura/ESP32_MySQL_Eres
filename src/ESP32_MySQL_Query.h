@@ -17,6 +17,7 @@
 #ifndef ESP32_MySQL_Query_H
 #define ESP32_MySQL_Query_H
 
+#include <type_traits>
 #include "ESP32_MySQL_Debug.h"
 
 #include "ESP32_MySQL_Connection.h"
@@ -63,7 +64,11 @@ class ESP32_MySQL_Query
     MySQL_Error last_error() const { return error; }
     uint16_t server_error() const { return sql_error; }
     bool has_error() const { return error != MySQL_Error::NONE; }
-    bool execute(const char *query, bool progmem = false);
+    bool execute(const char *query, uint32_t timeoutMs, bool progmem = false);
+    // Catch legacy execute(sql, true) calls instead of using a 1 ms timeout.
+    template<class T, typename std::enable_if<std::is_same<T, bool>::value, int>::type = 0>
+    bool execute(const char *, T) = delete;
+
 
   private:
     bool execute_query(const int& query_len);

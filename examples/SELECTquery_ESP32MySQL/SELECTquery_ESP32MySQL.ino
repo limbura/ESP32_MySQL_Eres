@@ -94,7 +94,7 @@ void runQuery()
   // Execute the query
   ESP32_MYSQL_DISPLAY(query);
 
-  if ( !query_mem.execute(query.c_str()) )
+  if ( !query_mem.execute(query.c_str(), 5000) )
   {
     ESP32_MYSQL_DISPLAY("Querying error");
     return;
@@ -161,3 +161,4 @@ void loop()
  
   delay(10000);
 }
+

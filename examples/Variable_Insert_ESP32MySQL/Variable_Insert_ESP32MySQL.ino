@@ -101,7 +101,7 @@ void runInsert()
     ESP32_MYSQL_DISPLAY(INSERT_SQL);
     
     // Execute the query
-    if ( !query_mem.execute(INSERT_SQL.c_str()) )
+    if ( !query_mem.execute(INSERT_SQL.c_str(), 5000) )
     {
       ESP32_MYSQL_DISPLAY("Insert error");
     }
@@ -137,3 +137,4 @@ void loop()
  
   delay(10000); // every 10 seconds
 }
+

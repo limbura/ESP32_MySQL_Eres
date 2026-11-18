@@ -225,7 +225,7 @@ bool MySQL_Packet::fail(MySQL_Error reason)
   authenticated = false;
   response_owner = NULL;
   packet_len = 0;
-  draining = false;
+  query_timeout = 0;
   if (client) client->stop();
   return false;
 }
@@ -237,7 +237,7 @@ void MySQL_Packet::reset_session()
   sequence = 0;
   authenticated = false;
   response_owner = NULL;
-  draining = false;
+  query_timeout = 0;
   packet_len = 0;
   free(server_version); server_version = NULL;
   clear_error();
@@ -258,8 +258,8 @@ bool MySQL_Packet::read_exact(byte *out, size_t size, uint32_t start)
   size_t pos = 0;
   while (pos < size) {
     const uint32_t now = millis();
-    if (uint32_t(now - start) >= ESP32_MYSQL_DATA_TIMEOUT ||
-        (draining && uint32_t(now - drain_started) >= ESP32_MYSQL_DRAIN_TIMEOUT))
+    if (response_owner ? uint32_t(now - query_started) >= query_timeout
+                       : uint32_t(now - start) >= ESP32_MYSQL_DATA_TIMEOUT)
       return fail(MySQL_Error::TIMEOUT);
     if (!client) return fail(MySQL_Error::NOT_CONNECTED);
     const int value = client->available() > 0 ? client->read() : -1;

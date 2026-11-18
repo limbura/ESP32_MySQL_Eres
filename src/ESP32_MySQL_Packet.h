@@ -24,9 +24,6 @@
 #ifndef ESP32_MYSQL_DATA_TIMEOUT
 #define ESP32_MYSQL_DATA_TIMEOUT 6000U
 #endif
-#ifndef ESP32_MYSQL_DRAIN_TIMEOUT
-#define ESP32_MYSQL_DRAIN_TIMEOUT 15000U
-#endif
 
 enum class MySQL_Error : uint8_t {
   NONE, NOT_CONNECTED, TIMEOUT, DISCONNECTED, SEQUENCE, PACKET_TOO_LARGE,
@@ -105,8 +102,8 @@ class MySQL_Packet
     uint32_t generation = 0;
     bool authenticated = false;
     uint8_t sequence = 0;
-    bool draining = false;
-    uint32_t drain_started = 0;
+    uint32_t query_timeout = 0;
+    uint32_t query_started = 0;
 
   private:
     MySQL_Error error = MySQL_Error::NONE;

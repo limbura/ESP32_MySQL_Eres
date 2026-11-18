@@ -48,7 +48,7 @@ bool ESP32_MySQL_Query::active()
   return true;
 }
 
-bool ESP32_MySQL_Query::execute(const char *query, bool progmem)
+bool ESP32_MySQL_Query::execute(const char *query, uint32_t timeoutMs, bool progmem)
 {
   if (!conn) { error = MySQL_Error::INVALID_ARGUMENT; return false; }
   if (conn->response_owner == this && !finish()) return false;
@@ -57,7 +57,7 @@ bool ESP32_MySQL_Query::execute(const char *query, bool progmem)
   state = State::IDLE; error = MySQL_Error::NONE; sql_error = 0;
   rows_affected = last_insert_id = -1;
   if (!conn->connected()) { error = MySQL_Error::NOT_CONNECTED; return false; }
-  if (!query) { error = MySQL_Error::INVALID_ARGUMENT; return false; }
+  if (!query || !timeoutMs) { error = MySQL_Error::INVALID_ARGUMENT; return false; }
   const size_t length = progmem ? strlen_P(query) : strlen(query);
   if (!length || length >= MAX_TRANSMISSION_UNIT) { error = MySQL_Error::INVALID_ARGUMENT; return false; }
   // Unsolicited bytes while idle are never used as the new command's response.
@@ -69,6 +69,8 @@ bool ESP32_MySQL_Query::execute(const char *query, bool progmem)
   conn->buffer[length + 5] = 0;
   session = conn->generation;
   conn->response_owner = this;
+  conn->query_started = millis();
+  conn->query_timeout = timeoutMs;
   return execute_query(int(length));
 }
 
@@ -86,6 +88,10 @@ bool ESP32_MySQL_Query::execute_query(const int& query_len)
 
 void ESP32_MySQL_Query::complete(uint16_t status)
 {
+  if (uint32_t(millis() - conn->query_started) >= conn->query_timeout) {
+    failed(MySQL_Error::TIMEOUT);
+    return;
+  }
   state = (status & 8U) ? State::MORE : State::DONE;
   if (state == State::DONE && conn->response_owner == this) conn->response_owner = NULL;
 }
@@ -102,7 +108,7 @@ bool ESP32_MySQL_Query::read_response()
     // Keep the legacy int API, without overflowing large counters.
     rows_affected = affected <= INT_MAX ? int(affected) : -1;
     last_insert_id = inserted <= INT_MAX ? int(inserted) : -1;
-    complete(status); return true;
+    complete(status); return !has_error();
   }
   if (type == 0xfb) return failed(MySQL_Error::UNSUPPORTED); // LOCAL INFILE
   int offset = 4; uint64_t count; bool is_null;
@@ -178,7 +184,7 @@ bool ESP32_MySQL_Query::read_row()
   if (conn->get_packet_type() == ESP32_MYSQL_EOF_PACKET && conn->packet_len < 9) {
     uint16_t status;
     if (!conn->read_status(status)) return capture_error();
-    complete(status); return true;
+    complete(status); return !has_error();
   }
   int offset = 4;
   for (int f = 0; f < num_cols; ++f) {
@@ -205,10 +211,8 @@ bool ESP32_MySQL_Query::finish()
   if (has_error()) return false;
   if (state == State::IDLE || state == State::DONE) return true;
   if (!active()) return false;
-  conn->draining = true;
-  conn->drain_started = millis();
   while (!has_error() && state != State::DONE) {
-    if (uint32_t(millis() - conn->drain_started) >= ESP32_MYSQL_DRAIN_TIMEOUT) {
+    if (uint32_t(millis() - conn->query_started) >= conn->query_timeout) {
       failed(MySQL_Error::TIMEOUT); break;
     }
     if (state == State::HEADER) { if (!read_columns()) break; }
@@ -218,7 +222,6 @@ bool ESP32_MySQL_Query::finish()
       if (!read_response()) break;
     } else { failed(MySQL_Error::MALFORMED_PACKET); break; }
   }
-  conn->draining = false;
   return !has_error();
 }
 
