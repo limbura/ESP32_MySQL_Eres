@@ -21,7 +21,7 @@
 
 #include "ESP32_MySQL_Connection.h"
 
-// Comment this if you don't need SELECT queries to reduce memory footprint of the library.
+// Text result processing is required to keep the connection synchronized.
 #define WITH_SELECT          
 
 #define MAX_FIELDS    0x20   // Maximum number of fields. Reduce to save memory. Default=32
@@ -56,6 +56,13 @@ class ESP32_MySQL_Query
   public:
     ESP32_MySQL_Query(ESP32_MySQL_Connection *connection);
     ~ESP32_MySQL_Query();
+    ESP32_MySQL_Query(const ESP32_MySQL_Query&) = delete;
+    ESP32_MySQL_Query& operator=(const ESP32_MySQL_Query&) = delete;
+    // Finish and discard unread rows/results, with a bounded total wait.
+    bool finish();
+    MySQL_Error last_error() const { return error; }
+    uint16_t server_error() const { return sql_error; }
+    bool has_error() const { return error != MySQL_Error::NONE; }
     bool execute(const char *query, bool progmem = false);
 
   private:
@@ -78,18 +85,25 @@ class ESP32_MySQL_Query
     {
       return last_insert_id;
     }
-    bool  clear_ok_packet();    // Ересь перенес в public
+    bool  clear_ok_packet();    // Compatibility alias for finish(); safe to repeat.
 
   private:
     void  free_columns_buffer();
     void  free_row_buffer();
 
-    char  *read_string(int *offset);
-    int   get_field(field_struct *fs);
-    int   get_row();
-    bool  get_fields();
-    int   get_row_values();
-    column_names *query_result();
+    char *read_string(int *offset);
+    bool read_response();
+    bool read_columns();
+    bool read_row();
+    bool active();
+    bool failed(MySQL_Error reason);
+    bool capture_error();
+    void complete(uint16_t status);
+    enum class State : uint8_t { IDLE, HEADER, ROWS, MORE, DONE, FAILED };
+    State state = State::IDLE;
+    MySQL_Error error = MySQL_Error::NONE;
+    uint16_t sql_error = 0;
+    uint32_t session = 0;
 
     bool          columns_read;
     int           num_cols;
@@ -107,3 +121,4 @@ class ESP32_MySQL_Query
 
 
 #endif    // ESP32_MySQL_Query_H
+

@@ -50,7 +50,7 @@ class ESP32_MySQL_Connection : public MySQL_Packet
     
     int connected() 
     {
-      return client->connected();
+      return authenticated && client && client->connected();
     }
     
     const char *version() 
@@ -59,8 +59,12 @@ class ESP32_MySQL_Connection : public MySQL_Packet
     }
     
     void close();
+
+  private:
+    bool authenticate(char *user, char *password, char *db);
 };
 
 //#include <MySQL_Generic_Connection_Impl.h>
 
 #endif    // ESP32_MySQL_Connection_H
+

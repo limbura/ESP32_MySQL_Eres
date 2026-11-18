@@ -1,0 +1,56 @@
+name: Protocol reliability
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fault-injection:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash tests/run.sh
+  real-server:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        server: ['mysql:8.0', 'mariadb:11.4']
+    services:
+      mysql:
+        image: ${{ matrix.server }}
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: protocol_test
+          MYSQL_USER: test
+          MYSQL_PASSWORD: test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -proot || mariadb-admin ping -h 127.0.0.1 -proot"
+          --health-interval=5s --health-timeout=5s --health-retries=30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Enable the supported authentication plugin
+        run: |
+          if [ "${{ matrix.server }}" = "mysql:8.0" ]; then
+            docker exec ${{ job.services.mysql.id }} mysql -uroot -proot -e "ALTER USER 'test'@'%' IDENTIFIED WITH mysql_native_password BY 'test';"
+          fi
+      - name: Exercise real TCP protocol
+        run: |
+          g++ -std=c++11 -Wall -Wextra -g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer -Itests/stubs -Isrc tests/live_test.cpp -o /tmp/live_test
+          /tmp/live_test
+  esp32-build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        core: ['2.0.17', '3.3.13']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@v2
+      - run: |
+          arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core install esp32:esp32@${{ matrix.core }} --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli compile --fqbn esp32:esp32:esp32 --library "$PWD" tests/CompileSmoke

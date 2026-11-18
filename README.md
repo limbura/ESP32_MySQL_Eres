@@ -101,3 +101,17 @@ This project is licensed under the MIT License. See the [LICENSE](LICENSE) file 
 ## Acknowledgement
 
 This library is modified and optimized (for ESP32) version of [MySQL_MariaDB_Generic](https://github.com/khoih-prog/MySQL_MariaDB_Generic) by [Khoi Hoang](https://github.com/khoih-prog) and [MySQL_Connector_Arduino](https://github.com/ChuckBell/MySQL_Connector_Arduino) by [Dr. Charles Bell](https://github.com/ChuckBell) 
+
+## Persistent connections and recovery (Eres)
+
+The protocol recovery changes are documented in
+[docs/PROTOCOL_RECOVERY_RU.md](docs/PROTOCOL_RECOVERY_RU.md), including migration
+instructions for CyberwallMySQL, error handling, limits, and tests.
+
+Read the first result normally, copy/validate its business values, then check
+`query.finish()` before accepting success. Trailing CALL responses are consumed
+automatically. On transport/protocol failure the connection is closed and can be
+reconnected using the same Connection object. Never automatically replay a
+mutating SQL operation after a lost response.
+
+Run deterministic fault-injection tests with `bash tests/run.sh`.
